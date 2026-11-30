@@ -1,42 +1,45 @@
-// Ember Clash — tiny static dev server: serves game/ at http://localhost:8080.
-// Node 22, standard library only. Usage: node serve.ts
-
+// Ember Clash — local dev server: serves game/ at http://localhost:8080.
+// Standard library only; resolves game/ from this file, never from the cwd.
 import { createServer } from 'node:http';
-import { createReadStream, existsSync, statSync } from 'node:fs';
-import { join, resolve, extname, dirname } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { join, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(join(dirname(fileURLToPath(import.meta.url)), 'game'));
-const port = Number(process.env.PORT ?? 8080);
+const here = fileURLToPath(new URL('.', import.meta.url));
+const gameDir = join(here, 'game');
 
-const TYPES = {
+const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
 };
 
-const server = createServer((req, res) => {
-  const url = new URL(req.url ?? '/', 'http://localhost');
-  let path = decodeURIComponent(url.pathname);
-  if (path === '/') path = '/index.html';
-  const file = join(root, path);
-  if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
-    res.writeHead(404, { 'content-type': 'text/plain' });
-    res.end('not found\n');
-    return;
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    let path = decodeURIComponent(url.pathname);
+    if (path === '/') path = '/index.html';
+    const file = join(gameDir, path);
+    if (!file.startsWith(gameDir)) {
+      res.writeHead(403);
+      res.end('forbidden');
+      return;
+    }
+    const data = await readFile(file);
+    res.writeHead(200, { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' });
+    res.end(data);
+  } catch {
+    res.writeHead(404);
+    res.end('not found');
   }
-  res.writeHead(200, {
-    'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
-    'cache-control': 'no-store',
-  });
-  createReadStream(file).pipe(res);
 });
 
-server.listen(port, () => {
-  console.log(`Ember Clash at http://localhost:${port}/  (serving ${root})`);
+const PORT = Number(process.env.PORT ?? 8080);
+server.listen(PORT, () => {
+  console.log(`Ember Clash at http://localhost:${PORT} — open it in desktop Chrome and press Enter to fight.`);
 });

@@ -1,67 +1,53 @@
-// Ember Clash — keyboard and mouse input.
-// Holds the live key set plus edge-triggered "just pressed" keys, cleared once per frame.
+// Ember Clash — keyboard input for two players on one keyboard.
+// P1: A/D move, W jump, S block, F punch, G kick.
+// P2: Arrow keys move/jump/block, K punch, L kick. Enter starts, R rematches.
+const KEYS = new Set();
+const PRESSED = new Set();
 
-export class Input {
-  constructor() {
-    this.down = new Set();
-    this.pressed = new Set();
-    this.mouse = { x: 0, y: 0, clicked: false };
-    this._onKeyDown = (event) => {
-      if (event.code === 'ArrowUp' || event.code === 'ArrowDown' ||
-          event.code === 'ArrowLeft' || event.code === 'ArrowRight' ||
-          event.code === 'Space') {
-        event.preventDefault();
-      }
-      if (!event.repeat) this.pressed.add(event.code);
-      this.down.add(event.code);
-    };
-    this._onKeyUp = (event) => {
-      this.down.delete(event.code);
-    };
-    this._onMouse = (event) => {
-      const rect = event.target.getBoundingClientRect();
-      this.mouse.x = (event.clientX - rect.left) * (1280 / rect.width);
-      this.mouse.y = (event.clientY - rect.top) * (720 / rect.height);
-      this.mouse.clicked = true;
-    };
-    this._onBlur = () => {
-      this.down.clear();
-      this.pressed.clear();
-    };
-  }
+export const P1_KEYS = { left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS', punch: 'KeyF', kick: 'KeyG' };
+export const P2_KEYS = { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown', punch: 'KeyK', kick: 'KeyL' };
 
-  attach(canvas) {
-    window.addEventListener('keydown', this._onKeyDown);
-    window.addEventListener('keyup', this._onKeyUp);
-    window.addEventListener('blur', this._onBlur);
-    canvas.addEventListener('mousedown', this._onMouse);
-  }
+export function initInput() {
+  window.addEventListener('keydown', (event) => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) event.preventDefault();
+    if (!event.repeat) PRESSED.add(event.code);
+    KEYS.add(event.code);
+  });
+  window.addEventListener('keyup', (event) => {
+    KEYS.delete(event.code);
+  });
+  window.addEventListener('blur', () => {
+    KEYS.clear();
+    PRESSED.clear();
+  });
+}
 
-  isDown(code) {
-    return this.down.has(code);
-  }
+export function isDown(code) {
+  return KEYS.has(code);
+}
 
-  wasPressed(code) {
-    return this.pressed.has(code);
-  }
+/** True only on the frame the key went down; callers consume it each frame. */
+export function wasPressed(code) {
+  return PRESSED.has(code);
+}
 
-  // Direction held for a fighter's control map: -1, 0 or 1.
-  moveAxis(controls) {
-    const left = this.isDown(controls.left) ? 1 : 0;
-    const right = this.isDown(controls.right) ? 1 : 0;
-    return right - left;
-  }
+export function endFrameInput() {
+  PRESSED.clear();
+}
 
-  // Drop every held key when the window loses focus, so a fighter never
-  // keeps walking after the player alt-tabs away mid-round.
-  endFrame() {
-    this.pressed.clear();
-    this.mouse.clicked = false;
-  }
+/** Read one player's held movement + freshly pressed attack buttons. */
+export function readPlayerInput(map) {
+  return {
+    left: isDown(map.left),
+    right: isDown(map.right),
+    jump: wasPressed(map.jump),
+    block: isDown(map.block),
+    punch: wasPressed(map.punch),
+    kick: wasPressed(map.kick),
+  };
+}
 
-  clearAll() {
-    this.down.clear();
-    this.pressed.clear();
-    this.mouse.clicked = false;
-  }
+/** Convenience: was Enter, Space or a click-equivalent pressed this frame? */
+export function startPressed() {
+  return wasPressed('Enter') || wasPressed('Space') || wasPressed('NumpadEnter');
 }

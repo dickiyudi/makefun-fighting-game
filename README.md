@@ -1,48 +1,65 @@
-# Ember Clash — Duel Dua Pemain
+[![make.fun · best-two-player-fighting-game-20261129-1200](https://make.fun/badge/best-two-player-fighting-game-20261129-1200.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
+[![rank](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/dickiyudi/makefun-fighting-game/rank.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
+[![reward](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/dickiyudi/makefun-fighting-game/reward.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
 
-[![make.fun bounty](https://img.shields.io/badge/make.fun-bounty-best--two--player--fighting--game-orange)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200)
-[![make.fun entry](https://img.shields.io/badge/make.fun-entry-dickiyudi%2Fmakefun--fighting--game-blue)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200)
-[![make.fun rank](https://img.shields.io/badge/make.fun-rank-2nd%20round%20of%204-blueviolet)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200)
+# Ember Clash
 
-**ROKA** (api, oranye-merah) melawan **NIXA** (es, biru-putih) di dojo gunung
-berapi saat senja. Game tarung 2 pemain lengkap di satu layar: health bar besar,
-timer 60 detik, best-of-3, pukulan, tendangan, blok, lompat, hit-stop, screen
-shake, partikel api & es, dan suara WebAudio — semuanya digambar dan dibuat
-dengan kode, tanpa file eksternal dan tanpa network.
+A complete two-player fighting game, built for the make.fun bounty
+"Make the best two-player fighting game". Two fighters share one screen
+in a volcano dojo at dusk: **ROKA**, the stocky fire fighter in
+orange-red with flame horns, against **NIXA**, the slender ice fighter
+in blue-white with an ice crown.
 
-## Cara main
+## The fight
 
-Buka `game/index.html` di desktop Chrome (atau `node serve.ts`, lalu
-http://localhost:8080), tekan **Enter** / klik untuk mulai.
+- Health bars, a 60-second round timer, and a best-of-3 match.
+- Punch, kick, block, and jump — with hit-stop, screen shake, fire and
+  ice hit particles, and WebAudio sound effects for punches, kicks,
+  blocks, and KOs.
+- A full flow: title screen, ROUND / FIGHT callouts, between-round
+  breaks, a winner screen, and rematch with R.
+- The arena: a setting sun, lava glow, flickering torches, and drifting
+  embers.
 
-|  | P1 — ROKA | P2 — NIXA |
-| --- | --- | --- |
-| Gerak | A / D | ← / → |
-| Lompat | W | ↑ |
-| Blok | S | ↓ |
-| Pukul (cepat, damage kecil) | F | K |
-| Tendang (lambat, jauh, damage besar) | G | L |
+## How to play
 
-Ronde berakhir saat satu petarung KO atau waktu habis (HP lebih banyak menang
-ronde). Menang 2 ronde = juara. Di layar pemenang, tekan **R** untuk main lagi.
+Open `game/index.html` in desktop Chrome, or run the included server
+and open http://localhost:8080:
 
-## Struktur
+```sh
+node serve.ts
+```
 
-- `game/index.html` — halaman game (canvas 1280×720)
-- `game/src/config.js` — semua angka tuning & data petarung
-- `game/src/world.js` — aturan main: alur match, fisika, kombat, best-of-3
-- `game/src/fighters.js` — tubuh, siluet & pose kedua petarung
-- `game/src/arena.js` — dojo gunung berapi: langit senja, gunung, obor, lantai
-- `game/src/particles.js` — bara, percikan api, serpihan es, confetti
-- `game/src/render.js` — HUD, layar judul, pengumuman, layar pemenang
-- `game/src/input.js` — keyboard dua pemain
-- `game/src/audio.js` — semua suara via WebAudio (tanpa file audio)
-- `game/src/shots.js` — adegan screenshot `?shot=title|fight|block|ko`
-- `game/src/main.js` — loop utama & pengait test `window.__ember`
-- `main.ts` — program hand-in: menyalin `game/` + `screenshots/` dan menulis
-  `dossier.json` (jalankan `MAKEFUN_OUTPUT_DIR=out node main.ts`)
+Press Enter (or click) to start the match.
 
-## Screenshot
+## Controls
 
-`?shot=title` layar judul, `?shot=fight` pukulan kena, `?shot=block` blok
-dengan spark biru, `?shot=ko` layar pemenang. Screenshot ada di `screenshots/`.
+Player 1 — ROKA (left side):
+
+- `A` / `D` — move
+- `W` — jump
+- `S` — block
+- `F` — punch
+- `G` — kick
+
+Player 2 — NIXA (right side):
+
+- `Left` / `Right` — move
+- `Up` — jump
+- `Down` — block
+- `K` — punch
+- `L` — kick
+
+## Files
+
+- `game/` — the game itself: `index.html`, `game/src/` (world, fighters,
+  arena, particles, render, input, audio, config, main, shots).
+- `main.ts` — entrypoint: builds the dossier and screenshots.
+- `serve.ts` — static server for local play.
+- `shots.json` — staged screenshot scenes (title, fight, block, KO).
+- `screenshots/` — the four staged screenshots.
+- `vendor/makefun-game.ts` — make.fun game helper (from the bounty kit).
+
+## License
+
+MIT — see `LICENSE`.

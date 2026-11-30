@@ -1,89 +1,109 @@
-// Ember Clash — entry point: canvas setup, the fixed-step loop, phase transitions,
-// and the ?shot= screenshot mode. No network, no assets: everything is drawn code.
-import { CANVAS_WIDTH, CANVAS_HEIGHT } from './config.js';
-import { createWorld, startMatch, startRound, stepWorld, STEP } from './world.js';
-import { drawScene } from './render.js';
-import { initInput, readPlayerInput, startPressed, wasPressed, endFrameInput, P1_KEYS, P2_KEYS } from './input.js';
-import { ensureAudio } from './audio.js';
-import { stageShot, refreshShotParticles } from './shots.js';
-import { stepParticles } from './particles.js';
+// Ember Clash v3 — boot and the one loop.
+// Input is read every frame, the world advances in fixed 1/60 s steps, and
+// the renderer paints what is there. Screens: title, intro, fight, roundEnd
+// (K.O.), winner. ?seed=N fixes the ember pattern; ?shot=title|fight|block|ko
+// (&seed=N) stages that scene, paints it twice and sets window.__shotReady.
+import { STEP, VIEW_HEIGHT, VIEW_WIDTH } from './config.js';
+import { createAudio } from './audio.js';
+import { createInput } from './input.js';
+import { createParticles } from './particles.js';
+import { createRenderer } from './render.js';
+import { stageShot } from './shots.js';
+import { createWorld, startMatch, updateWorld } from './world.js';
 
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-canvas.width = CANVAS_WIDTH;
-canvas.height = CANVAS_HEIGHT;
+const MAX_FRAME = 0.25;
 
 const params = new URLSearchParams(window.location.search);
-const shotName = params.get('shot');
-const world = createWorld();
-let shotMode = null;
+const shot = params.get('shot');
+const seedParam = Number.parseInt(params.get('seed') ?? '', 10);
+const seed = Number.isInteger(seedParam) ? seedParam : Math.floor(Math.random() * 4294967296);
 
-initInput();
+const canvas = document.getElementById('game');
+canvas.width = VIEW_WIDTH;
+canvas.height = VIEW_HEIGHT;
+const status = document.getElementById('status');
+const world = createWorld(seed);
+const renderer = createRenderer(canvas);
+const fx = createParticles();
+const audio = createAudio();
+const input = createInput();
 
-if (shotName) {
-  shotMode = stageShot(world, shotName);
-  // In shot mode combat is frozen: only time and particles move, so the staged
-  // moment is exactly what the screenshot catches.
-  setInterval(() => refreshShotParticles(world, shotMode), 400);
+/** Plain snapshot of the live match, for play-testing and automation. */
+function snapshot() {
+  const [f1, f2] = world.fighters;
+  return {
+    screen: world.screen,
+    round: world.round,
+    timer: Math.ceil(world.timer),
+    hp1: f1.hp,
+    hp2: f2.hp,
+    meter1: Math.floor(f1.meter),
+    meter2: Math.floor(f2.meter),
+    combo1: f1.combo,
+    combo2: f2.combo,
+    wins1: f1.wins,
+    wins2: f2.wins,
+    projectiles: world.projectiles.length,
+    projectileKinds: world.projectiles.map((p) => p.kind),
+    floats: fx.floats.length,
+    winner: world.matchWinner ? world.matchWinner.name : null,
+  };
+}
+window.__ember = { world, snapshot };
+
+function announce(message) {
+  status.textContent = message;
 }
 
-canvas.addEventListener('pointerdown', () => {
-  ensureAudio();
-  if (world.phase === 'title') startMatch(world);
-  else if (world.phase === 'winner') startMatch(world);
-});
+function runShot(name) {
+  stageShot(name, world, fx);
+  announce(`Ember Clash screenshot scene: ${name}.`);
+  let painted = 0;
+  function paint() {
+    renderer.draw(world, fx);
+    painted += 1;
+    if (painted < 2) requestAnimationFrame(paint);
+    else window.__shotReady = true;
+  }
+  requestAnimationFrame(paint);
+}
 
-let accumulator = 0;
-let lastTime = performance.now();
+function runGame() {
+  let accumulator = 0;
+  let last = performance.now();
 
-function frame(now) {
-  const delta = Math.min(0.1, (now - lastTime) / 1000);
-  lastTime = now;
-
-  if (shotMode) {
-    world.time += 1;
-    stepParticles(world.particles.list);
-    drawScene(ctx, world);
+  function frame(now) {
     requestAnimationFrame(frame);
-    return;
-  }
+    accumulator += Math.min((now - last) / 1000, MAX_FRAME);
+    last = now;
 
-  accumulator += delta;
-  let steps = 0;
-  while (accumulator >= STEP && steps < 5) {
-    if (world.phase === 'title' && startPressed()) {
-      ensureAudio();
+    if (world.screen === 'title' && (input.wasPressed('Enter') || input.wasPressed('Space') || input.wasClicked())) {
+      audio.ensure();
       startMatch(world);
-    } else if (world.phase === 'winner' && (wasPressed('KeyR') || startPressed())) {
-      ensureAudio();
+      announce('Round 1. Fight!');
+    } else if (world.screen === 'winner' && (input.wasPressed('KeyR') || input.wasPressed('Enter') || input.wasClicked())) {
+      audio.ensure();
       startMatch(world);
+      announce('Rematch. Round 1. Fight!');
+    } else if (world.screen === 'title' || world.screen === 'winner') {
+      input.clearPressed();
     }
-    const input1 = readPlayerInput(P1_KEYS);
-    const input2 = readPlayerInput(P2_KEYS);
-    stepWorld(world, input1, input2);
-    endFrameInput();
-    accumulator -= STEP;
-    steps += 1;
-  }
-  if (steps === 5) accumulator = 0;
+    if (input.wasPressed('Enter') || input.wasPressed('Space')) audio.ensure();
 
-  drawScene(ctx, world);
+    while (accumulator >= STEP) {
+      updateWorld(world, input, audio, fx, STEP);
+      accumulator -= STEP;
+    }
+    renderer.draw(world, fx);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) input.clearPressed();
+  });
+
+  announce('Ember Clash. Two-player fighting game. Press Enter to start.');
   requestAnimationFrame(frame);
 }
 
-// Test and debug hook: Puppeteer drives the real game through this handle.
-window.__ember = {
-  world,
-  shotMode,
-  startMatch: () => startMatch(world),
-  startRound: () => startRound(world),
-  phase: () => world.phase,
-  hp: () => [world.fighters[0].hp, world.fighters[1].hp],
-  wins: () => [world.fighters[0].wins, world.fighters[1].wins],
-  timer: () => world.timer,
-  round: () => world.round,
-  positions: () => [world.fighters[0].x, world.fighters[1].x],
-  states: () => [world.fighters[0].state, world.fighters[1].state],
-};
-
-requestAnimationFrame(frame);
+if (shot) runShot(shot);
+else runGame();

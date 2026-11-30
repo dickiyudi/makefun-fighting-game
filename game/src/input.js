@@ -1,53 +1,63 @@
-// Ember Clash — keyboard input for two players on one keyboard.
-// P1: A/D move, W jump, S block, F punch, G kick.
-// P2: Arrow keys move/jump/block, K punch, L kick. Enter starts, R rematches.
-const KEYS = new Set();
-const PRESSED = new Set();
+// Ember Clash v3 — keyboard input for two players on one keyboard.
+// Held keys drive movement and blocking; pressed keys are edges, consumed
+// once, so a punch or a jump fires exactly when the player means it.
+// Arrow keys are prevented from scrolling the page while playing.
+export const PLAYER_KEYS = {
+  p1: { left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS', punch: 'KeyF', kick: 'KeyG', special: 'KeyH' },
+  p2: { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown', punch: 'KeyK', kick: 'KeyL', special: 'Semicolon' },
+};
 
-export const P1_KEYS = { left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS', punch: 'KeyF', kick: 'KeyG' };
-export const P2_KEYS = { left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown', punch: 'KeyK', kick: 'KeyL' };
+const GAME_CODES = new Set([
+  'KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyF', 'KeyG', 'KeyH',
+  'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyK', 'KeyL', 'Semicolon',
+  'Enter', 'KeyR', 'Space',
+]);
 
-export function initInput() {
-  window.addEventListener('keydown', (event) => {
-    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) event.preventDefault();
-    if (!event.repeat) PRESSED.add(event.code);
-    KEYS.add(event.code);
-  });
-  window.addEventListener('keyup', (event) => {
-    KEYS.delete(event.code);
-  });
-  window.addEventListener('blur', () => {
-    KEYS.clear();
-    PRESSED.clear();
-  });
-}
+/** Attach listeners and return the live input state. */
+export function createInput() {
+  const held = new Set();
+  const pressed = new Set();
+  let clicked = false;
 
-export function isDown(code) {
-  return KEYS.has(code);
-}
+  function onKeyDown(event) {
+    if (GAME_CODES.has(event.code)) event.preventDefault();
+    if (!event.repeat) pressed.add(event.code);
+    held.add(event.code);
+  }
 
-/** True only on the frame the key went down; callers consume it each frame. */
-export function wasPressed(code) {
-  return PRESSED.has(code);
-}
+  function onKeyUp(event) {
+    held.delete(event.code);
+  }
 
-export function endFrameInput() {
-  PRESSED.clear();
-}
+  function onPointerDown() {
+    clicked = true;
+  }
 
-/** Read one player's held movement + freshly pressed attack buttons. */
-export function readPlayerInput(map) {
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('pointerdown', onPointerDown);
+
   return {
-    left: isDown(map.left),
-    right: isDown(map.right),
-    jump: wasPressed(map.jump),
-    block: isDown(map.block),
-    punch: wasPressed(map.punch),
-    kick: wasPressed(map.kick),
+    /** True while the physical key is down. */
+    isHeld(code) {
+      return held.has(code);
+    },
+    /** True once for the keydown; consumed so it fires a single action. */
+    wasPressed(code) {
+      if (!pressed.has(code)) return false;
+      pressed.delete(code);
+      return true;
+    },
+    /** True once for any pointer press on the page; consumed. */
+    wasClicked() {
+      if (!clicked) return false;
+      clicked = false;
+      return true;
+    },
+    /** Discard edges queued while a screen was not listening. */
+    clearPressed() {
+      pressed.clear();
+      clicked = false;
+    },
   };
-}
-
-/** Convenience: was Enter, Space or a click-equivalent pressed this frame? */
-export function startPressed() {
-  return wasPressed('Enter') || wasPressed('Space') || wasPressed('NumpadEnter');
 }

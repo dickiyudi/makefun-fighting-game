@@ -1,115 +1,98 @@
-// Ember Clash — all sound, made with WebAudio oscillators and noise.
-// No audio files anywhere: every thud, whoosh, clang and bell is synthesised here.
-let audioCtx = null;
-let masterGain = null;
-let muted = false;
+// Ember Clash v3 — all seven sounds, synthesized live with WebAudio.
+// No audio files are shipped: every sound is an oscillator or filtered noise
+// burst built at run time, so the game stays fully offline and file-light.
+// The seven sounds: punch, kick, block, jump, fireball, iceblast, bell.
+export const SOUND_NAMES = ['punch', 'kick', 'block', 'jump', 'fireball', 'iceblast', 'bell'];
 
-/** Create (or resume) the audio context. Call from a user gesture first. */
-export function ensureAudio() {
-  try {
-    if (!audioCtx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return false;
-      audioCtx = new AC();
-      masterGain = audioCtx.createGain();
-      masterGain.gain.value = 0.35;
-      masterGain.connect(audioCtx.destination);
+/** Create the sound board. The context is built lazily on the first gesture. */
+export function createAudio() {
+  let context = null;
+  let master = null;
+
+  function ensure() {
+    if (context) {
+      if (context.state === 'suspended') context.resume().catch(() => {});
+      return context;
     }
-    if (audioCtx.state === 'suspended') void audioCtx.resume();
-    return true;
-  } catch {
-    return false;
+    try {
+      const AudioContext = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContext) return null;
+      context = new AudioContext();
+      master = context.createGain();
+      master.gain.value = 0.35;
+      master.connect(context.destination);
+    } catch {
+      context = null;
+    }
+    return context;
   }
-}
 
-export function setMuted(value) {
-  muted = !!value;
-  if (masterGain) masterGain.gain.value = muted ? 0 : 0.35;
-}
+  function tone(freq, duration, type, volume, slideTo) {
+    if (!context || !master) return;
+    const now = context.currentTime;
+    const osc = context.createOscillator();
+    const gain = context.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (slideTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, slideTo), now + duration);
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    osc.connect(gain).connect(master);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
 
-function tone(freqStart, freqEnd, duration, type, volume, delay = 0) {
-  if (!audioCtx || !masterGain || muted) return;
-  const t0 = audioCtx.currentTime + delay;
-  const osc = audioCtx.createOscillator();
-  const gain = audioCtx.createGain();
-  osc.type = type;
-  osc.frequency.setValueAtTime(freqStart, t0);
-  osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), t0 + duration);
-  gain.gain.setValueAtTime(volume, t0);
-  gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
-  osc.connect(gain);
-  gain.connect(masterGain);
-  osc.start(t0);
-  osc.stop(t0 + duration + 0.02);
-}
+  function noiseBurst(duration, volume, filterFreq) {
+    if (!context || !master) return;
+    const now = context.currentTime;
+    const length = Math.max(1, Math.floor(context.sampleRate * duration));
+    const buffer = context.createBuffer(1, length, context.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < length; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / length);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = filterFreq;
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(volume, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+    source.connect(filter).connect(gain).connect(master);
+    source.start(now);
+  }
 
-function noiseBurst(duration, volume, filterFreq, delay = 0) {
-  if (!audioCtx || !masterGain || muted) return;
-  const t0 = audioCtx.currentTime + delay;
-  const len = Math.max(1, Math.floor(audioCtx.sampleRate * duration));
-  const buffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < len; i += 1) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
-  const src = audioCtx.createBufferSource();
-  src.buffer = buffer;
-  const filter = audioCtx.createBiquadFilter();
-  filter.type = 'lowpass';
-  filter.frequency.value = filterFreq;
-  const gain = audioCtx.createGain();
-  gain.gain.setValueAtTime(volume, t0);
-  gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
-  src.connect(filter);
-  filter.connect(gain);
-  gain.connect(masterGain);
-  src.start(t0);
-}
+  /** Play one of the seven named sounds; silent when audio is unavailable. */
+  function play(name) {
+    if (!context) return;
+    try {
+      if (name === 'punch') {
+        noiseBurst(0.09, 0.9, 1400);
+        tone(170, 0.12, 'sine', 0.8, 65);
+      } else if (name === 'kick') {
+        noiseBurst(0.12, 0.8, 900);
+        tone(115, 0.2, 'sine', 0.9, 42);
+      } else if (name === 'block') {
+        tone(880, 0.06, 'square', 0.28);
+        tone(1318, 0.05, 'square', 0.2);
+        noiseBurst(0.05, 0.35, 5200);
+      } else if (name === 'jump') {
+        tone(290, 0.15, 'sine', 0.4, 640);
+      } else if (name === 'fireball') {
+        tone(240, 0.42, 'sawtooth', 0.5, 58);
+        noiseBurst(0.4, 0.55, 900);
+      } else if (name === 'iceblast') {
+        tone(1150, 0.28, 'sine', 0.45, 1900);
+        tone(1750, 0.2, 'triangle', 0.3, 2400);
+        noiseBurst(0.18, 0.3, 6400);
+      } else if (name === 'bell') {
+        tone(659, 0.9, 'sine', 0.55);
+        tone(988, 0.7, 'sine', 0.35);
+        tone(1319, 0.5, 'sine', 0.2);
+      }
+    } catch {
+      // A sound must never break the game loop.
+    }
+  }
 
-/** Short low thud for a punch landing. */
-export function playPunch() {
-  tone(160, 55, 0.12, 'sine', 0.9);
-  noiseBurst(0.08, 0.5, 900);
-}
-
-/** Airy whoosh plus a heavier thud for a kick landing. */
-export function playKick() {
-  noiseBurst(0.16, 0.45, 2400);
-  tone(120, 40, 0.18, 'sine', 1.0, 0.05);
-  noiseBurst(0.1, 0.6, 700, 0.05);
-}
-
-/** Bright metallic clang for a blocked hit. */
-export function playBlock() {
-  tone(1180, 900, 0.1, 'square', 0.22);
-  tone(1760, 1500, 0.14, 'triangle', 0.25, 0.01);
-  noiseBurst(0.05, 0.25, 5200);
-}
-
-/** Big gong for a knockout, with a low boom underneath. */
-export function playKo() {
-  tone(520, 480, 0.9, 'triangle', 0.5);
-  tone(780, 740, 0.7, 'sine', 0.35, 0.02);
-  tone(90, 30, 0.8, 'sine', 1.0);
-  noiseBurst(0.35, 0.5, 500);
-}
-
-/** Round-start bell. */
-export function playBell() {
-  tone(880, 860, 0.5, 'sine', 0.5);
-  tone(1320, 1300, 0.4, 'sine', 0.25, 0.01);
-}
-
-/** Soft tick when the timer hits its last seconds. */
-export function playTick() {
-  tone(1000, 1000, 0.05, 'square', 0.12);
-}
-
-/** Rising whoosh for a jump. */
-export function playJump() {
-  noiseBurst(0.12, 0.2, 1600);
-}
-
-/** Cheerful arpeggio for the winner screen. */
-export function playWin() {
-  const notes = [523, 659, 784, 1047];
-  notes.forEach((freq, i) => tone(freq, freq, 0.28, 'triangle', 0.35, i * 0.11));
+  return { ensure, play, names: SOUND_NAMES };
 }

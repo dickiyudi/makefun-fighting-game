@@ -1,163 +1,147 @@
-// Ember Clash — the volcano dojo at sunset: sky, sun, mountains, torches, floor.
-// One file, one job: everything behind the fighters, drawn before them each frame.
-import { CANVAS_WIDTH, CANVAS_HEIGHT, FLOOR_Y } from './config.js';
+// Ember Clash v3 — the volcano dojo at dusk.
+// Painted every frame from canvas shapes only: a purple-orange dusk sky, the
+// smoking volcano, a glowing lava pool, stone floor, pillars and two torches
+// whose flames flicker. Nothing here ever fights the fighters for attention.
+// All art is canvas shapes: no image files are loaded at all.
+import { GROUND_Y, VIEW_HEIGHT, VIEW_WIDTH } from './config.js';
 
-/** Sunset sky, low sun, twin volcanoes and a distant ridge. */
-export function drawSky(ctx, time) {
-  const sky = ctx.createLinearGradient(0, 0, 0, FLOOR_Y);
-  sky.addColorStop(0, '#2b1a4d');
-  sky.addColorStop(0.38, '#6b2a63');
-  sky.addColorStop(0.62, '#c94b3a');
-  sky.addColorStop(0.85, '#ff8a3c');
-  sky.addColorStop(1, '#ffb347');
+export const TORCH_POSITIONS = [
+  { x: 92, y: GROUND_Y },
+  { x: VIEW_WIDTH - 92, y: GROUND_Y },
+];
+
+/** The static-plus-flicker backdrop. `time` is seconds since the match began. */
+export function drawArena(ctx, time) {
+  // Dusk sky.
+  const sky = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+  sky.addColorStop(0, '#1b1035');
+  sky.addColorStop(0.45, '#5b2350');
+  sky.addColorStop(0.8, '#c94b2a');
+  sky.addColorStop(1, '#e07b2e');
   ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, CANVAS_WIDTH, FLOOR_Y + 2);
+  ctx.fillRect(0, 0, VIEW_WIDTH, GROUND_Y + 4);
 
-  // Low sun, half sunk behind the ridge, with a soft halo.
-  const sunX = 640;
-  const sunY = 468;
-  const halo = ctx.createRadialGradient(sunX, sunY, 10, sunX, sunY, 190);
-  halo.addColorStop(0, 'rgba(255,220,140,0.85)');
-  halo.addColorStop(0.5, 'rgba(255,150,60,0.35)');
-  halo.addColorStop(1, 'rgba(255,150,60,0)');
-  ctx.fillStyle = halo;
-  ctx.fillRect(sunX - 200, sunY - 200, 400, 400);
-  ctx.fillStyle = '#ffe9a8';
+  // Low sun and drifting smoke.
+  const sun = ctx.createRadialGradient(640, 470, 8, 640, 470, 190);
+  sun.addColorStop(0, 'rgba(255,214,120,0.95)');
+  sun.addColorStop(0.35, 'rgba(255,150,60,0.55)');
+  sun.addColorStop(1, 'rgba(255,120,40,0)');
+  ctx.fillStyle = sun;
+  ctx.fillRect(380, 240, 520, 460);
+  ctx.fillStyle = '#ffd678';
   ctx.beginPath();
-  ctx.arc(sunX, sunY, 58, 0, Math.PI * 2);
+  ctx.arc(640, 470, 46, 0, Math.PI * 2);
   ctx.fill();
 
-  // Stars fading in at the top of the dusk sky.
-  ctx.fillStyle = 'rgba(255,255,255,0.75)';
-  const stars = [[80, 60], [200, 34], [340, 80], [520, 44], [760, 56], [900, 30], [1060, 70], [1180, 42], [430, 110], [980, 110]];
-  for (const [sx, sy] of stars) {
-    const tw = 0.4 + 0.3 * Math.sin(time * 0.03 + sx);
-    ctx.globalAlpha = tw;
-    ctx.fillRect(sx, sy, 3, 3);
-  }
-  ctx.globalAlpha = 1;
-
-  // Distant ridge.
-  ctx.fillStyle = '#4a2350';
+  // Volcano silhouette with a lava-lit crater.
+  ctx.fillStyle = '#241028';
   ctx.beginPath();
-  ctx.moveTo(0, FLOOR_Y);
-  ctx.lineTo(0, 470);
-  ctx.lineTo(180, 400);
-  ctx.lineTo(340, 462);
-  ctx.lineTo(520, 410);
-  ctx.lineTo(700, 470);
-  ctx.lineTo(900, 405);
-  ctx.lineTo(1080, 462);
-  ctx.lineTo(1280, 420);
-  ctx.lineTo(1280, FLOOR_Y);
+  ctx.moveTo(330, GROUND_Y);
+  ctx.lineTo(520, 300);
+  ctx.lineTo(580, 300);
+  ctx.lineTo(600, 330);
+  ctx.lineTo(640, 330);
+  ctx.lineTo(660, 300);
+  ctx.lineTo(720, 300);
+  ctx.lineTo(910, GROUND_Y);
   ctx.closePath();
   ctx.fill();
-
-  // Left volcano with a lava glow at its crater.
-  drawVolcano(ctx, 210, 500, 300, 210, time, true);
-  // Right volcano, taller and darker.
-  drawVolcano(ctx, 1070, 505, 340, 240, time, false);
-}
-
-function drawVolcano(ctx, cx, baseY, w, h, time, glowing) {
-  ctx.fillStyle = '#3a1c40';
+  ctx.fillStyle = '#ff5a1a';
   ctx.beginPath();
-  ctx.moveTo(cx - w / 2, baseY);
-  ctx.lineTo(cx - 42, baseY - h + 26);
-  ctx.lineTo(cx + 42, baseY - h + 26);
-  ctx.lineTo(cx + w / 2, baseY);
+  ctx.moveTo(580, 300);
+  ctx.lineTo(600, 330);
+  ctx.lineTo(640, 330);
+  ctx.lineTo(660, 300);
+  ctx.lineTo(640, 312);
+  ctx.lineTo(620, 300);
+  ctx.lineTo(600, 312);
   ctx.closePath();
   ctx.fill();
-  // Crater lava.
-  const pulse = 0.55 + 0.25 * Math.sin(time * 0.05 + cx);
-  ctx.fillStyle = `rgba(255,110,20,${pulse})`;
-  ctx.beginPath();
-  ctx.ellipse(cx, baseY - h + 26, 42, 9, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // Lava drips running down the slope.
-  ctx.fillStyle = 'rgba(255,140,40,0.8)';
-  ctx.fillRect(cx - 18, baseY - h + 30, 6, 46);
-  ctx.fillRect(cx + 10, baseY - h + 30, 5, 30);
-  if (glowing) {
-    ctx.fillStyle = 'rgba(255,120,30,0.5)';
+  // Smoke puffs rising from the crater.
+  ctx.fillStyle = 'rgba(90,70,110,0.5)';
+  for (let i = 0; i < 3; i += 1) {
+    const rise = ((time * 22 + i * 47) % 140) / 140;
     ctx.beginPath();
-    ctx.arc(cx, baseY - h + 10, 26 + 6 * Math.sin(time * 0.04), 0, Math.PI * 2);
+    ctx.arc(620 + i * 12 - 12, 290 - rise * 130, 12 + rise * 26, 0, Math.PI * 2);
     ctx.fill();
   }
-}
 
-/** Stone floor with a centre line, cracks and warm torchlight pools. */
-export function drawFloor(ctx, time) {
-  const floor = ctx.createLinearGradient(0, FLOOR_Y, 0, CANVAS_HEIGHT);
-  floor.addColorStop(0, '#6b4a3a');
-  floor.addColorStop(0.25, '#54402f');
-  floor.addColorStop(1, '#2e2118');
-  ctx.fillStyle = floor;
-  ctx.fillRect(0, FLOOR_Y, CANVAS_WIDTH, CANVAS_HEIGHT - FLOOR_Y);
+  // Distant hills.
+  ctx.fillStyle = '#3a1a3a';
+  ctx.beginPath();
+  ctx.moveTo(0, GROUND_Y);
+  ctx.quadraticCurveTo(200, 500, 420, GROUND_Y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(860, GROUND_Y);
+  ctx.quadraticCurveTo(1080, 505, 1280, GROUND_Y);
+  ctx.closePath();
+  ctx.fill();
 
-  // Flagstones.
-  ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-  ctx.lineWidth = 2;
-  for (let x = 0; x <= CANVAS_WIDTH; x += 106) {
+  // Lava pool glowing along the back of the floor.
+  const lava = ctx.createLinearGradient(0, GROUND_Y - 26, 0, GROUND_Y + 14);
+  lava.addColorStop(0, '#ff8a1e');
+  lava.addColorStop(0.5, '#ff4d00');
+  lava.addColorStop(1, '#a81e00');
+  ctx.fillStyle = lava;
+  ctx.fillRect(0, GROUND_Y - 22, VIEW_WIDTH, 40);
+  ctx.fillStyle = 'rgba(255,220,90,0.85)';
+  for (let i = 0; i < 9; i += 1) {
+    const bx = ((i * 173 + time * 26) % (VIEW_WIDTH + 80)) - 40;
     ctx.beginPath();
-    ctx.moveTo(x, FLOOR_Y);
-    ctx.lineTo(x - 18, CANVAS_HEIGHT);
+    ctx.ellipse(bx, GROUND_Y - 8 + Math.sin(time * 2 + i * 1.7) * 3, 16 + (i % 3) * 7, 4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Stone dojo floor.
+  const floor = ctx.createLinearGradient(0, GROUND_Y + 14, 0, VIEW_HEIGHT);
+  floor.addColorStop(0, '#4a3348');
+  floor.addColorStop(1, '#241a26');
+  ctx.fillStyle = floor;
+  ctx.fillRect(0, GROUND_Y + 18, VIEW_WIDTH, VIEW_HEIGHT - GROUND_Y - 18);
+  ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+  ctx.lineWidth = 2;
+  for (let x = 0; x <= VIEW_WIDTH; x += 160) {
+    ctx.beginPath();
+    ctx.moveTo(x, GROUND_Y + 18);
+    ctx.lineTo(x - 40, VIEW_HEIGHT);
     ctx.stroke();
   }
   ctx.beginPath();
-  ctx.moveTo(0, 652);
-  ctx.lineTo(CANVAS_WIDTH, 652);
+  ctx.moveTo(0, GROUND_Y + 62);
+  ctx.lineTo(VIEW_WIDTH, GROUND_Y + 62);
   ctx.stroke();
 
-  // Centre line: a carved, glowing seam down the middle of the dojo.
-  ctx.fillStyle = '#ffd23e';
-  ctx.fillRect(636, FLOOR_Y + 6, 8, CANVAS_HEIGHT - FLOOR_Y - 6);
-  ctx.fillStyle = 'rgba(255,210,62,0.35)';
-  ctx.fillRect(628, FLOOR_Y + 6, 24, CANVAS_HEIGHT - FLOOR_Y - 6);
-  // Scattered pebbles for texture.
-  ctx.fillStyle = 'rgba(0,0,0,0.3)';
-  for (const [px, py, pr] of [[300, 640, 4], [520, 690, 5], [760, 630, 3], [980, 685, 4], [180, 690, 3], [1120, 640, 5]]) {
+  // Pillars framing the ring.
+  for (const px of [150, 1130]) {
+    ctx.fillStyle = '#2c1c30';
+    ctx.fillRect(px - 26, 330, 52, GROUND_Y - 330);
+    ctx.fillStyle = '#5a3a55';
+    ctx.fillRect(px - 34, 318, 68, 18);
+    ctx.fillRect(px - 34, GROUND_Y - 14, 68, 14);
+    ctx.fillStyle = '#ff8a2a';
+    ctx.fillRect(px - 20, 352, 40, 8);
+  }
+
+  drawTorches(ctx, time);
+}
+
+/** Two torches whose flames wobble; called from drawArena. */
+export function drawTorches(ctx, time) {
+  for (const torch of TORCH_POSITIONS) {
+    ctx.fillStyle = '#3a2418';
+    ctx.fillRect(torch.x - 5, torch.y - 118, 10, 118);
+    ctx.fillStyle = '#6b4423';
+    ctx.fillRect(torch.x - 11, torch.y - 128, 22, 14);
+    const flicker = Math.sin(time * 11 + torch.x) * 4 + Math.sin(time * 23 + torch.x * 2) * 2;
+    const flame = ctx.createRadialGradient(torch.x, torch.y - 152, 2, torch.x, torch.y - 152, 30);
+    flame.addColorStop(0, 'rgba(255,240,150,0.95)');
+    flame.addColorStop(0.45, 'rgba(255,140,30,0.8)');
+    flame.addColorStop(1, 'rgba(255,60,0,0)');
+    ctx.fillStyle = flame;
     ctx.beginPath();
-    ctx.arc(px, py, pr, 0, Math.PI * 2);
+    ctx.ellipse(torch.x + flicker * 0.4, torch.y - 152, 16, 26 + flicker * 0.5, 0, 0, Math.PI * 2);
     ctx.fill();
   }
-
-  // Torchlight pools on the stone.
-  for (const tx of [120, 1160]) {
-    const pool = ctx.createRadialGradient(tx, FLOOR_Y + 40, 4, tx, FLOOR_Y + 40, 130);
-    pool.addColorStop(0, `rgba(255,170,60,${0.28 + 0.06 * Math.sin(time * 0.11 + tx)})`);
-    pool.addColorStop(1, 'rgba(255,170,60,0)');
-    ctx.fillStyle = pool;
-    ctx.fillRect(tx - 140, FLOOR_Y, 280, CANVAS_HEIGHT - FLOOR_Y);
-  }
-}
-
-/** A burning torch on a post. Flicker comes from `time`. */
-export function drawTorch(ctx, x, time) {
-  const flick = Math.sin(time * 0.35 + x) * 3 + Math.sin(time * 0.61 + x * 2) * 2;
-  // Post.
-  ctx.fillStyle = '#3a2416';
-  ctx.fillRect(x - 6, FLOOR_Y - 118, 12, 118);
-  ctx.fillStyle = '#5a3a22';
-  ctx.fillRect(x - 10, FLOOR_Y - 128, 20, 12);
-  // Glow.
-  const glow = ctx.createRadialGradient(x, FLOOR_Y - 140, 4, x, FLOOR_Y - 140, 90);
-  glow.addColorStop(0, 'rgba(255,190,80,0.55)');
-  glow.addColorStop(1, 'rgba(255,190,80,0)');
-  ctx.fillStyle = glow;
-  ctx.fillRect(x - 95, FLOOR_Y - 235, 190, 190);
-  // Flame: three layered tongues, swaying with the flicker.
-  drawFlameTongue(ctx, x, FLOOR_Y - 128, 26, 46 + flick, '#ff7a1a');
-  drawFlameTongue(ctx, x, FLOOR_Y - 128, 17, 32 + flick * 0.7, '#ffb347');
-  drawFlameTongue(ctx, x, FLOOR_Y - 128, 9, 20 + flick * 0.5, '#ffe9a8');
-}
-
-function drawFlameTongue(ctx, x, baseY, w, h, color) {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(x - w / 2, baseY);
-  ctx.quadraticCurveTo(x - w / 2, baseY - h * 0.7, x + 3, baseY - h);
-  ctx.quadraticCurveTo(x + w / 2, baseY - h * 0.6, x + w / 2, baseY);
-  ctx.closePath();
-  ctx.fill();
 }

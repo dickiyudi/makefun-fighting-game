@@ -1,308 +1,359 @@
-// Ember Clash — the rules: match flow, physics, combat, rounds, best-of-3.
-// One file, one job: the whole game state and one fixed 1/60s step that moves it.
+// Ember Clash v3 — the fight itself: movement, attacks, blocks, the special
+// meter and its fireball / ice blast, projectiles, combos, the 60-second
+// timer, hit-stop, screen shake and the best-of-3 round flow.
+// The renderer only reads this state; it never changes it.
 import {
-  ARENA_LEFT, ARENA_RIGHT, FLOOR_Y, GRAVITY, WALK_SPEED, JUMP_SPEED,
-  ROUND_TIME, ROUNDS_TO_WIN, PUNCH, KICK, BLOCK_PUSHBACK, HIT_PUSHBACK,
-  HIT_STOP_MS, SHAKE_HARD, SHAKE_SOFT,
-  ANNOUNCE_ROUND_SECONDS, ANNOUNCE_FIGHT_SECONDS, BETWEEN_ROUNDS_SECONDS,
-  WINNER_HOLD_SECONDS,
+  ARENA_LEFT, ARENA_RIGHT, COMBO_WINDOW, GRAVITY, GROUND_Y, HIT_STOP_SECONDS,
+  JUMP_VELOCITY, ROUNDS_TO_WIN, ROUND_TIME, WALK_SPEED,
 } from './config.js';
-import { createFighter, setFighterState } from './fighters.js';
-import {
-  createParticles, spawnEmber, spawnHitSparks, spawnIceShards,
-  spawnBlockSparks, spawnConfetti, spawnKoStars, stepParticles,
-} from './particles.js';
-import { playPunch, playKick, playBlock, playKo, playBell, playTick, playJump, playWin } from './audio.js';
+import { bodyRect, createFighter, rectsOverlap } from './fighters.js';
+import { PLAYER_KEYS } from './input.js';
 
-export const STEP = 1 / 60;
+const START_X = [380, 820];
 
-export function createWorld() {
+/** A fresh match state, on the title screen, fighters posed at their marks. */
+export function createWorld(seed) {
   const world = {
-    phase: 'title',
-    phaseTime: 0,
-    round: 1,
-    timer: ROUND_TIME,
+    seed,
     time: 0,
+    screen: 'title',
+    round: 1,
+    roundWinner: null,
+    matchWinner: null,
+    timer: ROUND_TIME,
+    introTimer: 0,
+    koTimer: 0,
     hitStop: 0,
     shake: 0,
-    shakeX: 0,
-    shakeY: 0,
-    winner: null,
-    roundWinner: null,
-    announcement: '',
-    particles: createParticles(),
+    flash: null,
+    emberTimer: 0,
+    projectiles: [],
     fighters: [
-      createFighter('roka', 420, 1),
-      createFighter('nixa', 860, -1),
+      createFighter('roka', START_X[0], 1),
+      createFighter('nixa', START_X[1], -1),
     ],
-    lastTickSecond: -1,
-    koStarsSpawned: false,
-    confettiSpawned: false,
   };
-  world.fighters[0].y = FLOOR_Y;
-  world.fighters[1].y = FLOOR_Y;
+  for (const fighter of world.fighters) fighter.y = GROUND_Y - fighter.height;
   return world;
 }
 
-function placeFighters(world) {
-  const [a, b] = world.fighters;
-  a.x = 420; b.x = 860;
-  a.y = FLOOR_Y; b.y = FLOOR_Y;
-  a.vx = 0; b.vx = 0;
-  a.vy = 0; b.vy = 0;
-  a.hp = 100; b.hp = 100;
-  a.facing = 1; b.facing = -1;
-  a.attackKind = null; b.attackKind = null;
-  a.attackTimer = 0; b.attackTimer = 0;
-  a.attackHasHit = false; b.attackHasHit = false;
-  a.flash = 0; b.flash = 0;
-  setFighterState(a, 'idle');
-  setFighterState(b, 'idle');
-  world.koStarsSpawned = false;
+/** Put both fighters back on their marks with full health and empty meters. */
+function resetFighters(world) {
+  world.fighters[0] = createFighter('roka', START_X[0], 1);
+  world.fighters[1] = createFighter('nixa', START_X[1], -1);
+  for (const fighter of world.fighters) fighter.y = GROUND_Y - fighter.height;
+  world.projectiles.length = 0;
 }
 
+/** Back to the title screen, wins cleared. */
+export function toTitle(world) {
+  world.screen = 'title';
+  world.round = 1;
+  world.roundWinner = null;
+  world.matchWinner = null;
+  world.timer = ROUND_TIME;
+  world.projectiles.length = 0;
+  world.flash = null;
+  resetFighters(world);
+  world.fighters[0].wins = 0;
+  world.fighters[1].wins = 0;
+}
+
+/** Start a fresh best-of-3 match and open round 1 with its intro. */
 export function startMatch(world) {
   world.fighters[0].wins = 0;
   world.fighters[1].wins = 0;
   world.round = 1;
-  world.winner = null;
-  world.confettiSpawned = false;
+  world.matchWinner = null;
   startRound(world);
 }
 
+/** Open the current round: fresh fighters, full timer, intro banner. */
 export function startRound(world) {
-  placeFighters(world);
+  const wins = [world.fighters[0].wins, world.fighters[1].wins];
+  resetFighters(world);
+  world.fighters[0].wins = wins[0];
+  world.fighters[1].wins = wins[1];
   world.timer = ROUND_TIME;
-  world.phase = 'announce';
-  world.phaseTime = 0;
-  world.announcement = `ROUND ${world.round}`;
+  world.introTimer = 0;
+  world.koTimer = 0;
   world.roundWinner = null;
-  world.lastTickSecond = -1;
-  playBell();
+  world.screen = 'intro';
 }
 
-/** End the current round: award it, then move to the next round or the winner screen. */
-function endRound(world, winner) {
-  world.roundWinner = winner;
-  if (winner) winner.wins += 1;
-  if (winner && winner.wins >= ROUNDS_TO_WIN) {
-    world.winner = winner;
-    world.phase = 'winner';
-    world.phaseTime = 0;
-    world.announcement = `${winner.def.name} WINS!`;
-    playKo();
-    playWin();
-    return;
-  }
-  world.phase = 'between';
-  world.phaseTime = 0;
-  world.announcement = winner ? `${winner.def.name} TAKES ROUND ${world.round}` : 'DRAW!';
-  playKo();
+/** The contact point between attacker and defender, for sparks and numbers. */
+function contactPoint(attacker, defender) {
+  const x = attacker.facing > 0
+    ? Math.min(attacker.x + attacker.width + 30, defender.x + defender.width / 2)
+    : Math.max(attacker.x - 30, defender.x + defender.width / 2);
+  return { x, y: defender.y + 58 };
 }
 
-function startAttack(f, kind) {
-  f.attackKind = kind;
-  const move = kind === 'punch' ? PUNCH : KICK;
-  f.attackTimer = move.startup + move.active + move.recover;
-  f.attackHasHit = false;
-  f.vx = f.facing * move.lunge * 0.6;
-  setFighterState(f, 'attack');
-}
-
-function resolveAttack(world, attacker, defender) {
-  const move = attacker.attackKind === 'punch' ? PUNCH : KICK;
-  const dx = defender.x - attacker.x;
-  const facingSign = Math.sign(dx) || attacker.facing;
-  const inRange = Math.abs(dx) < move.range + defender.width / 2 && Math.abs(defender.y - attacker.y) < 130;
-  const facingRight = facingSign === attacker.facing;
-  if (!inRange || !facingRight) return;
-  attacker.attackHasHit = true;
-  const hitX = attacker.x + attacker.facing * (move.range * 0.6);
-  const hitY = attacker.y - 110;
-  const defenderBlocking = defender.state === 'block' && defender.facing === -facingSign;
-  if (defenderBlocking) {
-    spawnBlockSparks(world.particles.list, hitX, hitY);
-    defender.x += facingSign * BLOCK_PUSHBACK;
-    world.shake = Math.max(world.shake, SHAKE_SOFT);
-    playBlock();
+/** Land one hit: block, damage, meter, combo, sparks, hit-stop and shake. */
+function resolveHit(world, attacker, defender, move, audio, fx) {
+  const point = contactPoint(attacker, defender);
+  const facingAttacker = defender.facing === (attacker.x < defender.x ? -1 : 1);
+  if (defender.blocking && defender.onGround && facingAttacker) {
+    fx.blockSpark(point.x, point.y);
+    audio.play('block');
+    defender.vx = attacker.facing * 130;
+    attacker.vx = -attacker.facing * 40;
+    world.shake = Math.max(world.shake, 3);
     return;
   }
   defender.hp = Math.max(0, defender.hp - move.damage);
-  defender.flash = 10;
-  defender.x += facingSign * HIT_PUSHBACK;
-  setFighterState(defender, 'hit');
-  defender.stateTime = 0;
-  spawnHitSparks(world.particles.list, hitX, hitY, move.damage > 10 ? 22 : 14);
-  if (defender.def.id === 'nixa') spawnIceShards(world.particles.list, hitX, hitY);
-  world.hitStop = HIT_STOP_MS / 1000;
-  world.shake = Math.max(world.shake, move.damage > 10 ? SHAKE_HARD : SHAKE_SOFT);
-  if (move.damage > 10) playKick(); else playPunch();
+  defender.flashTimer = 0.14;
+  defender.hitTimer = 0.28;
+  defender.attack = null;
+  defender.vx = attacker.facing * move.knock;
+  defender.slowTimer = Math.max(defender.slowTimer, 0);
+  attacker.meter = Math.min(100, attacker.meter + move.meter);
+  if (attacker.comboTimer > 0) attacker.combo += 1;
+  else attacker.combo = 1;
+  attacker.comboTimer = COMBO_WINDOW;
+  const color = move === attacker.def.punch ? '#ffd23e' : '#ff8a2a';
+  fx.damageNumber(point.x, point.y, `-${move.damage}`, color);
+  fx.burst(point.x, point.y, attacker.def.color, 16, 320, 0.5);
+  fx.burst(point.x, point.y, '#ffffff', 6, 200, 0.3);
+  audio.play(move === attacker.def.punch ? 'punch' : 'kick');
+  world.hitStop = HIT_STOP_SECONDS;
+  world.shake = 9;
   if (defender.hp <= 0) {
-    setFighterState(defender, 'ko');
-    spawnKoStars(world.particles.list, defender.x, defender.y);
-    world.koStarsSpawned = true;
-    world.shake = SHAKE_HARD + 4;
-    endRound(world, attacker);
+    defender.state = 'ko';
+    defender.vy = 0;
+    endRound(world, attacker, audio);
   }
 }
 
-function stepFighter(world, f, foe, input) {
-  f.stateTime += STEP;
-  if (f.flash > 0) f.flash -= 1;
+/** Fire the special: full meter becomes a projectile crossing the screen. */
+function trySpecial(world, fighter, audio, fx) {
+  if (fighter.meter < 100 || fighter.attack || fighter.state === 'ko') return false;
+  const spec = fighter.def.special;
+  fighter.meter = 0;
+  const muzzleX = fighter.facing > 0 ? fighter.x + fighter.width : fighter.x - 44;
+  world.projectiles.push({
+    kind: spec.kind,
+    owner: fighter,
+    x: muzzleX,
+    y: fighter.y + 62,
+    vx: fighter.facing * spec.speed,
+    damage: spec.damage,
+    slow: spec.slow,
+    color: spec.color,
+    radius: spec.kind === 'fireball' ? 22 : 18,
+    life: 2.2,
+  });
+  world.flash = { color: spec.color, timer: 0.22 };
+  fx.burst(muzzleX, fighter.y + 62, spec.color, 18, 300, 0.5);
+  audio.play(spec.kind === 'fireball' ? 'fireball' : 'iceblast');
+  return true;
+}
 
-  // Attacking: run the attack clock, land the hit in the active window.
-  if (f.state === 'attack') {
-    f.attackTimer -= 1;
-    const move = f.attackKind === 'punch' ? PUNCH : KICK;
-    const elapsed = move.startup + move.active + move.recover - f.attackTimer;
-    if (!f.attackHasHit && elapsed >= move.startup && elapsed < move.startup + move.active) {
-      resolveAttack(world, f, foe);
+/** Begin an attack of the given kind if the fighter is free to act. */
+function tryAttack(fighter, kind, audio) {
+  if (fighter.attack || fighter.state === 'ko' || !fighter.onGround) return;
+  const move = kind === 'punch' ? fighter.def.punch : fighter.def.kick;
+  fighter.attack = { kind, move, timer: 0, hasHit: false };
+  fighter.state = 'attack';
+  fighter.vx = 0;
+  void audio;
+}
+
+/** One fighter's step: movement, jump, block, attacks and gravity. */
+function updateFighter(world, fighter, opponent, input, keys, audio, fx, dt) {
+  if (fighter.state === 'ko') return;
+  if (fighter.flashTimer > 0) fighter.flashTimer -= dt;
+  if (fighter.hitTimer > 0) {
+    fighter.hitTimer -= dt;
+    fighter.x += fighter.vx * dt;
+    fighter.vx *= 0.86;
+    fighter.x = Math.max(ARENA_LEFT, Math.min(ARENA_RIGHT - fighter.width, fighter.x));
+    return;
+  }
+  if (fighter.slowTimer > 0) fighter.slowTimer -= dt;
+  if (fighter.comboTimer > 0) {
+    fighter.comboTimer -= dt;
+    if (fighter.comboTimer <= 0) fighter.combo = 0;
+  }
+
+  const speedMul = fighter.slowTimer > 0 ? 0.55 : 1;
+  const moveDir = (input.isHeld(keys.right) ? 1 : 0) - (input.isHeld(keys.left) ? 1 : 0);
+  const wantsBlock = input.isHeld(keys.block) && fighter.onGround && !fighter.attack;
+
+  if (fighter.attack) {
+    const attack = fighter.attack;
+    attack.timer += dt;
+    if (!attack.hasHit && attack.timer >= attack.move.startup) {
+      attack.hasHit = true;
+      const reach = attack.move.range;
+      const hitbox = {
+        x: fighter.facing > 0 ? fighter.x + fighter.width - 8 : fighter.x - reach + 8,
+        y: fighter.y + 26,
+        width: reach,
+        height: 76,
+      };
+      if (rectsOverlap(hitbox, bodyRect(opponent))) resolveHit(world, fighter, opponent, attack.move, audio, fx);
     }
-    if (f.attackTimer <= 0) {
-      f.attackKind = null;
-      setFighterState(f, 'idle');
+    if (attack.timer >= attack.move.duration) {
+      fighter.attack = null;
+      fighter.state = 'idle';
     }
-    f.vx *= 0.85;
-  } else if (f.state === 'hit') {
-    // Staggered: brief lockout, then back to idle.
-    f.vx *= 0.8;
-    if (f.stateTime > 0.32) setFighterState(f, 'idle');
-  } else if (f.state === 'ko') {
-    f.vx = 0;
   } else {
-    // Free: walk, jump, block, or start an attack.
-    let moveDir = 0;
-    if (input.left) moveDir -= 1;
-    if (input.right) moveDir += 1;
-    if (moveDir !== 0 && !input.block) {
-      f.vx = moveDir * WALK_SPEED;
-      if (f.onGround) setFighterState(f, 'walk');
-      f.walkPhase += 0.35;
+    fighter.blocking = wantsBlock;
+    if (wantsBlock) {
+      fighter.state = 'block';
+      fighter.vx = 0;
     } else {
-      f.vx = 0;
-      if (f.onGround && f.state !== 'block') setFighterState(f, 'idle');
-    }
-    if (input.block && f.onGround) {
-      setFighterState(f, 'block');
-      f.vx = 0;
-    } else if (f.state === 'block' && !input.block) {
-      setFighterState(f, 'idle');
-    }
-    if (input.jump && f.onGround) {
-      f.vy = -JUMP_SPEED;
-      f.onGround = false;
-      setFighterState(f, 'jump');
-      playJump();
-    }
-    if (input.punch && f.onGround) startAttack(f, 'punch');
-    else if (input.kick && f.onGround) startAttack(f, 'kick');
-  }
-
-  // Face the foe whenever free on the ground.
-  if (f.onGround && f.state !== 'attack' && f.state !== 'hit' && f.state !== 'ko') {
-    f.facing = foe.x >= f.x ? 1 : -1;
-  }
-
-  // Gravity and floor.
-  f.vy += GRAVITY;
-  f.x += f.vx;
-  f.y += f.vy;
-  if (f.y >= FLOOR_Y) {
-    f.y = FLOOR_Y;
-    f.vy = 0;
-    if (!f.onGround) {
-      f.onGround = true;
-      if (f.state === 'jump') setFighterState(f, 'idle');
+      fighter.state = moveDir !== 0 ? 'walk' : 'idle';
+      fighter.vx = moveDir * WALK_SPEED * speedMul;
+      fighter.x += fighter.vx * dt;
+      if (moveDir !== 0) fighter.walkPhase += dt * 11;
+      if (input.wasPressed(keys.jump) && fighter.onGround) {
+        fighter.vy = -JUMP_VELOCITY;
+        fighter.onGround = false;
+        fighter.state = 'jump';
+        audio.play('jump');
+      }
+      if (input.wasPressed(keys.punch)) tryAttack(fighter, 'punch', audio);
+      if (input.wasPressed(keys.kick)) tryAttack(fighter, 'kick', audio);
+      if (input.wasPressed(keys.special)) trySpecial(world, fighter, audio, fx);
     }
   }
-  // Stay inside the arena.
-  f.x = Math.max(ARENA_LEFT + f.width / 2, Math.min(ARENA_RIGHT - f.width / 2, f.x));
-}
 
-function separateFighters(world) {
-  const [a, b] = world.fighters;
-  const minGap = 58;
-  const dx = b.x - a.x;
-  if (Math.abs(dx) < minGap && Math.abs(a.y - b.y) < 120) {
-    const push = (minGap - Math.abs(dx)) / 2;
-    const sign = dx >= 0 ? 1 : -1;
-    a.x = Math.max(ARENA_LEFT + a.width / 2, a.x - push * sign);
-    b.x = Math.min(ARENA_RIGHT - b.width / 2, b.x + push * sign);
+  if (!fighter.onGround) {
+    fighter.vy += GRAVITY * dt;
+    fighter.y += fighter.vy * dt;
+    if (fighter.y >= GROUND_Y - fighter.height) {
+      fighter.y = GROUND_Y - fighter.height;
+      fighter.vy = 0;
+      fighter.onGround = true;
+      if (!fighter.attack) fighter.state = 'idle';
+    }
+  }
+  fighter.x = Math.max(ARENA_LEFT, Math.min(ARENA_RIGHT - fighter.width, fighter.x));
+  if (fighter.onGround && !fighter.attack && fighter.hitTimer <= 0) {
+    fighter.facing = opponent.x + opponent.width / 2 > fighter.x + fighter.width / 2 ? 1 : -1;
   }
 }
 
-/** One fixed step of the whole match. Inputs are {left,right,jump,block,punch,kick}. */
-export function stepWorld(world, input1, input2) {
-  world.time += 1;
-  stepParticles(world.particles.list);
-  // Ambient embers drift up through the arena.
-  if (world.time % 9 === 0) {
-    spawnEmber(world.particles.list, ARENA_LEFT + Math.random() * (ARENA_RIGHT - ARENA_LEFT), FLOOR_Y + 60);
+/** Keep the fighters from walking through each other. */
+function separateFighters(a, b) {
+  const overlap = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+  if (overlap <= 0) return;
+  const push = overlap / 2 + 1;
+  if (a.x < b.x) {
+    a.x = Math.max(ARENA_LEFT, a.x - push);
+    b.x = Math.min(ARENA_RIGHT - b.width, b.x + push);
+  } else {
+    a.x = Math.min(ARENA_RIGHT - a.width, a.x + push);
+    b.x = Math.max(ARENA_LEFT, b.x - push);
   }
-  if (world.shake > 0) {
-    world.shake *= 0.88;
-    if (world.shake < 0.3) world.shake = 0;
-    world.shakeX = (Math.random() - 0.5) * world.shake;
-    world.shakeY = (Math.random() - 0.5) * world.shake;
-  }
+}
 
-  if (world.phase === 'announce') {
-    world.phaseTime += STEP;
-    if (world.phaseTime >= ANNOUNCE_ROUND_SECONDS) {
-      world.announcement = 'FIGHT!';
+/** Move projectiles and resolve their hits. */
+function updateProjectiles(world, audio, fx, dt) {
+  const [f1, f2] = world.fighters;
+  for (let i = world.projectiles.length - 1; i >= 0; i -= 1) {
+    const p = world.projectiles[i];
+    p.life -= dt;
+    p.x += p.vx * dt;
+    if (Math.random() < 0.6) {
+      fx.burst(p.x, p.y + (Math.random() - 0.5) * 20, p.color, 1, 60, 0.35);
     }
-    if (world.phaseTime >= ANNOUNCE_ROUND_SECONDS + ANNOUNCE_FIGHT_SECONDS) {
-      world.phase = 'fight';
-      world.phaseTime = 0;
-      world.announcement = '';
+    const target = p.owner === f1 ? f2 : f1;
+    const hit = p.x + p.radius > target.x && p.x - p.radius < target.x + target.width
+      && p.y > target.y && p.y < target.y + target.height;
+    if (hit && target.state !== 'ko') {
+      const facingAttacker = target.facing === (p.owner.x < target.x ? -1 : 1);
+      if (target.blocking && target.onGround && facingAttacker) {
+        fx.blockSpark(p.x, target.y + 60);
+        audio.play('block');
+      } else {
+        target.hp = Math.max(0, target.hp - p.damage);
+        target.flashTimer = 0.16;
+        target.hitTimer = 0.3;
+        target.attack = null;
+        target.vx = (p.vx > 0 ? 1 : -1) * 320;
+        if (p.slow > 0) target.slowTimer = p.slow;
+        fx.damageNumber(target.x + target.width / 2, target.y + 30, `-${p.damage}`, p.color);
+        fx.burst(p.x, p.y, p.color, 20, 340, 0.55);
+        fx.burst(p.x, p.y, '#ffffff', 8, 220, 0.35);
+        audio.play(p.kind === 'fireball' ? 'punch' : 'iceblast');
+        world.hitStop = 0.05;
+        world.shake = 8;
+        if (target.hp <= 0) {
+          target.state = 'ko';
+          endRound(world, p.owner, audio);
+        }
+      }
+      world.projectiles.splice(i, 1);
+      continue;
     }
-    return;
+    if (p.life <= 0 || p.x < -80 || p.x > 1360) world.projectiles.splice(i, 1);
   }
+}
 
-  if (world.phase === 'between') {
-    world.phaseTime += STEP;
-    if (world.phaseTime >= BETWEEN_ROUNDS_SECONDS) {
-      world.round += 1;
-      startRound(world);
-    }
-    return;
+/** Close a round: award the win, ring the bell, open the K.O. banner. */
+function endRound(world, winner, audio) {
+  if (world.screen !== 'fight') return;
+  world.screen = 'roundEnd';
+  world.roundWinner = winner;
+  world.koTimer = 0;
+  winner.wins += 1;
+  if (winner.wins >= ROUNDS_TO_WIN) world.matchWinner = winner;
+  audio.play('bell');
+}
+
+/** Advance the world one fixed step. Input edges are consumed here. */
+export function updateWorld(world, input, audio, fx, dt) {
+  world.time += dt;
+  if (world.flash && (world.flash.timer -= dt) <= 0) world.flash = null;
+  if (world.shake > 0) world.shake = Math.max(0, world.shake - dt * 34);
+  world.emberTimer -= dt;
+  if (world.emberTimer <= 0) {
+    world.emberTimer = 0.14;
+    fx.ember(120 + Math.random() * 1040, GROUND_Y + 6);
   }
+  fx.update(dt);
 
-  if (world.phase === 'winner') {
-    world.phaseTime += STEP;
-    if (!world.confettiSpawned) {
-      world.confettiSpawned = true;
-      spawnConfetti(world.particles.list, 640, 120, 90);
-    } else if (world.time % 45 === 0 && world.phaseTime < 6) {
-      spawnConfetti(world.particles.list, 640, 100, 24);
-    }
-    return;
-  }
-
-  if (world.phase !== 'fight') return;
-
-  // Hit-stop freezes the fighters (but not the particles) for a beat.
   if (world.hitStop > 0) {
-    world.hitStop -= STEP;
+    world.hitStop -= dt;
     return;
   }
 
-  // Round timer.
-  world.timer -= STEP;
-  const whole = Math.ceil(world.timer);
-  if (whole <= 5 && whole !== world.lastTickSecond && whole > 0) {
-    world.lastTickSecond = whole;
-    playTick();
+  if (world.screen === 'intro') {
+    world.introTimer += dt;
+    if (world.introTimer >= 1.7) world.screen = 'fight';
+    return;
   }
+  if (world.screen === 'roundEnd') {
+    world.koTimer += dt;
+    if (world.koTimer >= 1.9) {
+      if (world.matchWinner) world.screen = 'winner';
+      else {
+        world.round += 1;
+        startRound(world);
+      }
+    }
+    return;
+  }
+  if (world.screen !== 'fight') return;
+
+  world.timer -= dt;
   if (world.timer <= 0) {
     world.timer = 0;
-    const [a, b] = world.fighters;
-    if (a.hp === b.hp) endRound(world, null);
-    else endRound(world, a.hp > b.hp ? a : b);
+    const [f1, f2] = world.fighters;
+    if (f1.hp === f2.hp) {
+      startRound(world);
+      return;
+    }
+    endRound(world, f1.hp > f2.hp ? f1 : f2, audio);
     return;
   }
 
-  stepFighter(world, world.fighters[0], world.fighters[1], input1);
-  stepFighter(world, world.fighters[1], world.fighters[0], input2);
-  separateFighters(world);
+  const [f1, f2] = world.fighters;
+  updateFighter(world, f1, f2, input, PLAYER_KEYS.p1, audio, fx, dt);
+  updateFighter(world, f2, f1, input, PLAYER_KEYS.p2, audio, fx, dt);
+  separateFighters(f1, f2);
+  updateProjectiles(world, audio, fx, dt);
 }

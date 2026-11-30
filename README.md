@@ -1,64 +1,80 @@
+# Ember Clash — Two-Player Fighting Game
+
 [![make.fun · best-two-player-fighting-game-20261129-1200](https://make.fun/badge/best-two-player-fighting-game-20261129-1200.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
 [![rank](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/dickiyudi/makefun-fighting-game/rank.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
 [![reward](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/dickiyudi/makefun-fighting-game/reward.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200?utm_source=github&utm_medium=readme&utm_campaign=best-two-player-fighting-game-20261129-1200)
 
-# Ember Clash
+**Ember Clash** is an original two-player fighting game for one keyboard and
+one screen, fought in a volcano dojo at dusk — v3 adds the special meter and
+its fireball / ice blast, combo counters and floating damage numbers on top
+of the v2 feel (hit-stop, screen shake, sparks, seven synthesized sounds).
+**ROKA** — big, orange-red, flame horns — faces **NIXA** — slim, ice blue
+and white, ice crown — over a glowing lava pool while torches flicker and
+embers drift up.
 
-A complete two-player fighting game, built for the make.fun bounty
-"Make the best two-player fighting game". Two fighters share one screen
-in a volcano dojo at dusk: **ROKA**, the stocky fire fighter in
-orange-red with flame horns, against **NIXA**, the slender ice fighter
-in blue-white with an ice crown.
+## How a match works
 
-## The fight
-
-- Health bars, a 60-second round timer, and a best-of-3 match.
-- Punch, kick, block, and jump — with hit-stop, screen shake, fire and
-  ice hit particles, and WebAudio sound effects for punches, kicks,
-  blocks, and KOs.
-- A full flow: title screen, ROUND / FIGHT callouts, between-round
-  breaks, a winner screen, and rematch with R.
-- The arena: a setting sun, lava glow, flickering torches, and drifting
-  embers.
-
-## How to play
-
-Open `game/index.html` in desktop Chrome, or run the included server
-and open http://localhost:8080:
-
-```sh
-node serve.ts
-```
-
-Press Enter (or click) to start the match.
+Best of 3, first to 2 rounds. Each round runs on a 60-second timer; a fighter
+with no health left is K.O.'d, and if the timer runs out the fighter with more
+health takes the round. Every round opens with a zooming **ROUND 1 / 2 / 3**
+banner and a **FIGHT!** call, and the match ends on a winner screen with a
+rematch on **R**.
 
 ## Controls
 
-Player 1 — ROKA (left side):
+| | Player 1 — ROKA | Player 2 — NIXA |
+| --- | --- | --- |
+| Move | A / D | ← / → |
+| Jump | W | ↑ |
+| Block | S | ↓ |
+| Punch | F | K |
+| Kick | G | L |
+| **Special** | **H** | **;** |
 
-- `A` / `D` — move
-- `W` — jump
-- `S` — block
-- `F` — punch
-- `G` — kick
+**Enter** starts, **R** rematches. Clicking also starts.
 
-Player 2 — NIXA (right side):
+## Depth: meter, specials and combos
 
-- `Left` / `Right` — move
-- `Up` — jump
-- `Down` — block
-- `K` — punch
-- `L` — kick
+- Every punch that lands fills the special meter by 20, every kick by 30.
+  A blocked hit fills nothing — reading your opponent pays.
+- At 100 the meter flashes **READY**. Spend it on a special: ROKA's
+  **Fireball** (damage 18, rolling flame, screen flash) or NIXA's faster
+  **Ice Blast** (damage 14, and the hit slows the opponent for 0.8 seconds).
+  The meter empties when the special is used.
+- Hits landed within 1.2 seconds of each other build a combo — **x2 COMBO!**,
+  **x3 COMBO!** — shown above the attacker, and every hit pops a floating
+  damage number at the point of impact, coloured by the move.
+
+## Feel
+
+Hit-stop freezes the action for ~70 ms on every clean hit, hits shake the
+screen, sparks burst in the attacker's colours, blocks flash pale blue, and
+seven WebAudio sounds (punch, kick, block, jump, fireball, ice blast, bell)
+are synthesized live — no audio files, no network, the game runs fully
+offline from its own files.
 
 ## Files
 
-- `game/` — the game itself: `index.html`, `game/src/` (world, fighters,
-  arena, particles, render, input, audio, config, main, shots).
-- `main.ts` — entrypoint: builds the dossier and screenshots.
-- `serve.ts` — static server for local play.
-- `shots.json` — staged screenshot scenes (title, fight, block, KO).
-- `screenshots/` — the four staged screenshots.
-- `vendor/makefun-game.ts` — make.fun game helper (from the bounty kit).
+- `game/index.html` + `game/styles.css` — the page
+- `game/src/config.js` — constants and the seeded random source
+- `game/src/fighters.js` — ROKA and NIXA: move data and silhouettes
+- `game/src/arena.js` — the volcano dojo at dusk
+- `game/src/input.js` — two-player keyboard input
+- `game/src/particles.js` — sparks, embers, block flashes, damage numbers
+- `game/src/world.js` — combat, meter, specials, timer, rounds
+- `game/src/render.js` — everything painted on the canvas
+- `game/src/audio.js` — the seven synthesized sounds
+- `game/src/shots.js` — the deterministic screenshot scenes
+- `game/src/main.js` — boot and the fixed-step loop
+- `main.ts` — the hand-in program; `serve.ts` — the local static server
+
+## Play it
+
+```sh
+node serve.ts        # then open http://localhost:8080
+```
+
+Deterministic screenshot scenes: `?shot=title|fight|block|ko&seed=7`.
 
 ## License
 
